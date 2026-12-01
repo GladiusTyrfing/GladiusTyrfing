@@ -1,0 +1,182 @@
+import datetime
+import json
+import os
+import sys
+import urllib.parse
+import urllib.request
+from xml.sax.saxutils import escape
+
+USER = os.environ.get("STATS_USER", "GladiusTyrfing")
+TITLE = os.environ.get("STATS_TITLE", "Gladius_Tyrfing")
+TOKEN = os.environ.get("STATS_TOKEN") or os.environ.get("GITHUB_TOKEN") or ""
+OUT = sys.argv[1] if len(sys.argv) > 1 else "assets"
+API = "https://api.github.com"
+
+THEMES = {
+    "dark": {"bg": "#0d1117", "border": "#30363d", "title": "#58a6ff", "text": "#c9d1d9", "muted": "#8b949e",
+             "accent": "#e3b341", "ring_bg": "#21262d", "ring": "#58a6ff"},
+    "light": {"bg": "#ffffff", "border": "#d0d7de", "title": "#0969da", "text": "#1f2328", "muted": "#59636e",
+              "accent": "#bf8700", "ring_bg": "#eaeef2", "ring": "#0969da"},
+}
+FALLBACK_COLORS = ["#3572A5", "#f1e05a", "#dea584", "#178600", "#e34c26", "#563d7c", "#b07219", "#89e051"]
+
+
+def request(url, data=None):
+    headers = {"User-Agent": "profile-stats", "Accept": "application/vnd.github+json"}
+    if TOKEN:
+        headers["Authorization"] = "Bearer " + TOKEN
+    req = urllib.request.Request(url, data=data, headers=headers)
+    with urllib.request.urlopen(req, timeout=30) as r:
+        return json.loads(r.read().decode("utf-8"))
+
+
+def search_count(kind, q):
+    url = "%s/search/%s?q=%s&per_page=1" % (API, kind, urllib.parse.quote(q))
+    try:
+        return int(request(url).get("total_count", 0))
+    except Exception:
+        return None
+
+
+def contributions():
+    if not TOKEN:
+        return None
+    q = "query($l:String!){user(login:$l){contributionsCollection{contributionCalendar{totalContributions}}}}"
+    body = json.dumps({"query": q, "variables": {"l": USER}}).encode()
+    try:
+        d = request(API + "/graphql", body)
+        return d["data"]["user"]["contributionsCollection"]["contributionCalendar"]["totalContributions"]
+    except Exception:
+        return None
+
+
+def collect():
+    repos = []
+    page = 1
+    while True:
+        batch = request("%s/users/%s/repos?per_page=100&type=owner&page=%d" % (API, USER, page))
+        repos += batch
+        if len(batch) < 100:
+            break
+        page += 1
+    own = [r for r in repos if not r.get("fork")]
+    langs = {}
+    for r in own:
+        try:
+            for k, v in request(r["languages_url"]).items():
+                langs[k] = langs.get(k, 0) + v
+        except Exception:
+            pass
+    since = (datetime.date.today() - datetime.timedelta(days=365)).isoformat()
+    return {
+        "stars": sum(r.get("stargazers_count", 0) for r in own),
+        "forks": sum(r.get("forks_count", 0) for r in own),
+        "repos": len(own),
+        "commits": search_count("commits", "author:%s committer-date:>=%s" % (USER, since)),
+        "prs": search_count("issues", "author:%s type:pr" % USER),
+        "issues": search_count("issues", "author:%s type:issue" % USER),
+        "contrib": contributions(),
+        "langs": langs,
+    }
+
+
+def fmt(n):
+    if n is None:
+        return "-"
+    if n >= 1000:
+        return ("%.1fk" % (n / 1000)).replace(".0k", "k")
+    return str(n)
+
+
+def diamond(x, y, c):
+    return '<path d="M%g %gl5 5-5 5-5-5z" fill="%s"/>' % (x, y - 5, c)
+
+
+def frame(w, h, t, body):
+    return ('<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="%d" viewBox="0 0 %d %d">'
+            '<style>text{font-family:"Segoe UI",Ubuntu,"Helvetica Neue",Sans-Serif}'
+            '.t{font-size:18px;font-weight:600;fill:%s}.l{font-size:14px;font-weight:600;fill:%s}'
+            '.v{font-size:14px;font-weight:700;fill:%s}.m{font-size:12px;fill:%s}</style>'
+            '<rect x=".5" y=".5" rx="6" width="%d" height="%d" fill="%s" stroke="%s"/>%s</svg>'
+            % (w, h, w, h, t["title"], t["text"], t["text"], t["muted"], w - 1, h - 1, t["bg"], t["border"], body))
+
+
+def stats_svg(s, t):
+    rows = [("Total Stars Earned", s["stars"]), ("Commits (last year)", s["commits"]),
+            ("Contributions (last year)", s["contrib"]), ("Pull Requests", s["prs"]),
+            ("Issues", s["issues"]), ("Forks", s["forks"]), ("Public Repositories", s["repos"])]
+    rows = [r for r in rows if r[1]][:5]
+    body = ['<text class="t" x="25" y="35">%s\'s GitHub Stats</text>' % escape(TITLE)]
+    top = 72 + (5 - len(rows)) * 12
+    for i, (label, val) in enumerate(rows):
+        y = top + i * 25
+        body.append('<g class="f" style="animation-delay:%dms">%s<text class="l" x="45" y="%d">%s:</text>'
+                    '<text class="v" x="235" y="%d">%s</text></g>'
+                    % (150 + i * 120, diamond(30, y - 5, t["accent"]), y, escape(label), y, fmt(val)))
+    main = s["contrib"] if s["contrib"] else s["commits"] or 0
+    label = "contributions" if s["contrib"] else "commits"
+    r = 42
+    circ = 2 * 3.14159 * r
+    frac = min(1.0, max(0.08, main / 365.0)) if main else 0.0
+    cx, cy = 360, 112
+    body.append('<circle cx="%d" cy="%g" r="%d" fill="none" stroke="%s" stroke-width="7"/>' % (cx, cy, r, t["ring_bg"]))
+    body.append('<circle cx="%d" cy="%g" r="%d" fill="none" stroke="%s" stroke-width="7" stroke-linecap="round" '
+                'stroke-dasharray="%.1f %.1f" transform="rotate(-90 %d %g)"/>'
+                % (cx, cy, r, t["ring"], circ * frac, circ, cx, cy))
+    body.append('<text x="%d" y="%g" text-anchor="middle" style="font-size:24px;font-weight:800;fill:%s">%s</text>'
+                % (cx, cy + 5, t["text"], fmt(main)))
+    body.append('<text class="m" x="%d" y="%g" text-anchor="middle">%s</text>' % (cx, cy + 22, label))
+    return frame(440, 195, t, "".join(body))
+
+
+def langs_svg(s, t, colors):
+    total = sum(s["langs"].values()) or 1
+    top = sorted(s["langs"].items(), key=lambda kv: -kv[1])[:6]
+    body = ['<text class="t" x="25" y="35">Most Used Languages</text>',
+            '<clipPath id="c"><rect x="25" y="52" width="250" height="8" rx="4"/></clipPath><g clip-path="url(#c)">']
+    x = 25.0
+    for i, (name, size) in enumerate(top):
+        w = 250.0 * size / total
+        body.append('<rect x="%.2f" y="52" width="%.2f" height="8" fill="%s"/>' % (x, w + 0.5, colors(name, i)))
+        x += w
+    if x < 275:
+        body.append('<rect x="%.2f" y="52" width="%.2f" height="8" fill="%s"/>' % (x, 275 - x, t["ring_bg"]))
+    body.append("</g>")
+    for i, (name, size) in enumerate(top):
+        col, row = i % 2, i // 2
+        x, y = 25 + col * 135, 92 + row * 28
+        body.append('<g class="f" style="animation-delay:%dms"><circle cx="%d" cy="%d" r="5" fill="%s"/>'
+                    '<text class="m" x="%d" y="%d" style="fill:%s">%s %.2f%%</text></g>'
+                    % (150 + i * 120, x + 5, y - 4, colors(name, i), x + 15, y, t["text"], escape(name), 100.0 * size / total))
+    return frame(300, 195, t, "".join(body))
+
+
+def lang_colors():
+    try:
+        req = urllib.request.Request("https://raw.githubusercontent.com/ozh/github-colors/master/colors.json",
+                                     headers={"User-Agent": "profile-stats"})
+        with urllib.request.urlopen(req, timeout=30) as r:
+            table = json.loads(r.read().decode("utf-8"))
+    except Exception:
+        table = {}
+
+    def pick(name, i):
+        c = (table.get(name) or {}).get("color")
+        return c or FALLBACK_COLORS[i % len(FALLBACK_COLORS)]
+    return pick
+
+
+def main():
+    s = collect()
+    colors = lang_colors()
+    os.makedirs(OUT, exist_ok=True)
+    for name, t in THEMES.items():
+        with open(os.path.join(OUT, "stats-%s.svg" % name), "w", encoding="utf-8", newline="\n") as f:
+            f.write(stats_svg(s, t))
+        with open(os.path.join(OUT, "langs-%s.svg" % name), "w", encoding="utf-8", newline="\n") as f:
+            f.write(langs_svg(s, t, colors))
+    print(json.dumps({k: v for k, v in s.items() if k != "langs"}), sorted(s["langs"].items(), key=lambda kv: -kv[1])[:6])
+
+
+if __name__ == "__main__":
+    main()
