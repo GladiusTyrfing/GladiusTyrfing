@@ -59,11 +59,11 @@
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/stats-dark.svg">
-    <img src="assets/stats-light.svg" alt="GitHub stats" width="57%">
+    <source media="(prefers-color-scheme: dark)" srcset="assets/stats-dark.svg?v=0c18c4df7c">
+    <img src="assets/stats-light.svg?v=a7f29b249f" alt="GitHub stats" width="57%">
   </picture>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/langs-dark.svg">
-    <img src="assets/langs-light.svg" alt="Most used languages" width="39%">
+    <source media="(prefers-color-scheme: dark)" srcset="assets/langs-dark.svg?v=a56bd13c72">
+    <img src="assets/langs-light.svg?v=3cff77b2e0" alt="Most used languages" width="39%">
   </picture>
 </p>
