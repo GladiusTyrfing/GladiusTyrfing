@@ -8,6 +8,7 @@ from xml.sax.saxutils import escape
 
 USER = os.environ.get("STATS_USER", "GladiusTyrfing")
 TITLE = os.environ.get("STATS_TITLE", "Gladius_Tyrfing")
+PRIVATE = bool(os.environ.get("STATS_TOKEN"))
 TOKEN = os.environ.get("STATS_TOKEN") or os.environ.get("GITHUB_TOKEN") or ""
 OUT = sys.argv[1] if len(sys.argv) > 1 else "assets"
 API = "https://api.github.com"
@@ -38,28 +39,61 @@ def search_count(kind, q):
         return None
 
 
+def graphql(q, variables):
+    body = json.dumps({"query": q, "variables": variables}).encode()
+    d = request(API + "/graphql", body)
+    if d.get("errors"):
+        raise RuntimeError(d["errors"][0].get("message"))
+    return d["data"]
+
+
 def contributions():
     if not TOKEN:
-        return None
-    q = "query($l:String!){user(login:$l){contributionsCollection{contributionCalendar{totalContributions}}}}"
-    body = json.dumps({"query": q, "variables": {"l": USER}}).encode()
+        return {}
     try:
-        d = request(API + "/graphql", body)
-        return d["data"]["user"]["contributionsCollection"]["contributionCalendar"]["totalContributions"]
-    except Exception:
-        return None
+        q = ("query($l:String!){user(login:$l){contributionsCollection{totalCommitContributions "
+             "restrictedContributionsCount contributionCalendar{totalContributions} contributionYears}}}")
+        c = graphql(q, {"l": USER})["user"]["contributionsCollection"]
+        out = {"year_commits": c["totalCommitContributions"], "year_contrib": c["contributionCalendar"]["totalContributions"],
+               "year_private": c["restrictedContributionsCount"]}
+        years = c.get("contributionYears") or []
+        if years:
+            parts = ['y%d:contributionsCollection(from:"%d-01-01T00:00:00Z",to:"%d-12-31T23:59:59Z")'
+                     "{totalCommitContributions contributionCalendar{totalContributions}}" % (y, y, y) for y in years]
+            d = graphql("query($l:String!){user(login:$l){%s}}" % " ".join(parts), {"l": USER})["user"]
+            out["all_commits"] = sum(v["totalCommitContributions"] for v in d.values())
+            out["all_contrib"] = sum(v["contributionCalendar"]["totalContributions"] for v in d.values())
+        return out
+    except Exception as exc:
+        print("contributions failed:", exc)
+        return {}
 
 
-def collect():
+def list_repos():
     repos = []
     page = 1
     while True:
-        batch = request("%s/users/%s/repos?per_page=100&type=owner&page=%d" % (API, USER, page))
+        if PRIVATE:
+            url = "%s/user/repos?per_page=100&affiliation=owner&visibility=all&page=%d" % (API, page)
+        else:
+            url = "%s/users/%s/repos?per_page=100&type=owner&page=%d" % (API, USER, page)
+        try:
+            batch = request(url)
+        except Exception as exc:
+            if PRIVATE and page == 1:
+                print("private repo list failed, using public:", exc)
+                globals()["PRIVATE"] = False
+                continue
+            raise
         repos += batch
         if len(batch) < 100:
             break
         page += 1
-    own = [r for r in repos if not r.get("fork")]
+    return repos
+
+
+def collect():
+    own = [r for r in list_repos() if not r.get("fork")]
     langs = {}
     for r in own:
         try:
@@ -68,14 +102,19 @@ def collect():
         except Exception:
             pass
     since = (datetime.date.today() - datetime.timedelta(days=365)).isoformat()
+    c = contributions()
+    commits = c.get("year_commits")
+    if not commits:
+        commits = search_count("commits", "author:%s committer-date:>=%s" % (USER, since))
     return {
-        "stars": sum(r.get("stargazers_count", 0) for r in own),
-        "forks": sum(r.get("forks_count", 0) for r in own),
-        "repos": len(own),
-        "commits": search_count("commits", "author:%s committer-date:>=%s" % (USER, since)),
+        "stars": sum(r.get("stargazers_count", 0) for r in own if not r.get("private")),
+        "commits": commits,
+        "contrib": c.get("year_contrib"),
+        "all_commits": c.get("all_commits"),
+        "all_contrib": c.get("all_contrib"),
         "prs": search_count("issues", "author:%s type:pr" % USER),
         "issues": search_count("issues", "author:%s type:issue" % USER),
-        "contrib": contributions(),
+        "private": PRIVATE,
         "langs": langs,
     }
 
@@ -103,8 +142,8 @@ def frame(w, h, t, body):
 
 def stats_svg(s, t):
     rows = [("Total Stars Earned", s["stars"]), ("Commits (last year)", s["commits"]),
-            ("Contributions (last year)", s["contrib"]), ("Pull Requests", s["prs"]),
-            ("Issues", s["issues"]), ("Forks", s["forks"]), ("Public Repositories", s["repos"])]
+            ("Total Commits (all time)", s["all_commits"] if s["all_commits"] != s["commits"] else None),
+            ("Contributions (last year)", s["contrib"]), ("Pull Requests", s["prs"]), ("Issues", s["issues"])]
     rows = [r for r in rows if r[1]][:5]
     body = ['<text class="t" x="25" y="35">%s\'s GitHub Stats</text>' % escape(TITLE)]
     top = 72 + (5 - len(rows)) * 12

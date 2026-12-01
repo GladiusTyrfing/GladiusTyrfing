@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://x.com/Gladius_Tyrfing"><img src="https://img.shields.io/badge/X-000000?style=for-the-badge&logo=x&logoColor=white" alt="X"></a>
+  <a href="https://x.com/Gladiustyrfing"><img src="https://img.shields.io/badge/X-000000?style=for-the-badge&logo=x&logoColor=white" alt="X"></a>
   <a href="https://www.instagram.com/gladius_tyrfing/"><img src="https://img.shields.io/badge/Instagram-E4405F?style=for-the-badge&logo=instagram&logoColor=white" alt="Instagram"></a>
   <a href="https://www.facebook.com/profile.php?id=100024376332288"><img src="https://img.shields.io/badge/Facebook-1877F2?style=for-the-badge&logo=facebook&logoColor=white" alt="Facebook"></a>
   <a href="https://gladius-tyrfing.carrd.co/"><img src="https://img.shields.io/badge/Portfolio-596CAF?style=for-the-badge&logo=carrd&logoColor=white" alt="Portfolio"></a>
