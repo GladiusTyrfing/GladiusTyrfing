@@ -31,6 +31,37 @@ def request(url, data=None):
         return json.loads(r.read().decode("utf-8"))
 
 
+def commit_count(repo, since=None):
+    url = "%s/repos/%s/commits?author=%s&per_page=1" % (API, repo["full_name"], USER)
+    if since:
+        url += "&since=%sT00:00:00Z" % since
+    headers = {"User-Agent": "profile-stats", "Accept": "application/vnd.github+json", "Authorization": "Bearer " + TOKEN}
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=30) as r:
+            body = json.loads(r.read().decode("utf-8"))
+            link = r.headers.get("Link") or ""
+    except urllib.error.HTTPError as exc:
+        if exc.code in (404, 409):
+            return 0
+        raise
+    for part in link.split(","):
+        if 'rel="last"' in part:
+            q = urllib.parse.urlparse(part[part.index("<") + 1:part.index(">")]).query
+            return int(urllib.parse.parse_qs(q)["page"][0])
+    return len(body)
+
+
+def all_repo_commits(repos, since):
+    year = total = private_year = 0
+    for r in repos:
+        y = commit_count(r, since)
+        year += y
+        total += commit_count(r)
+        if r.get("private"):
+            private_year += y
+    return year, total, private_year
+
+
 def search_count(kind, q):
     url = "%s/search/%s?q=%s&per_page=1" % (API, kind, urllib.parse.quote(q))
     try:
@@ -108,13 +139,24 @@ def collect():
     since = (datetime.date.today() - datetime.timedelta(days=365)).isoformat()
     c = contributions()
     commits = c.get("year_commits")
+    all_commits = c.get("all_commits")
+    contrib = c.get("year_contrib")
+    if PRIVATE:
+        try:
+            year, total, private_year = all_repo_commits(own, since)
+            if year >= (commits or 0):
+                commits, all_commits = year, total
+                if contrib is not None:
+                    contrib += private_year
+        except Exception as exc:
+            note("warning", "Could not count commits per repository: %s" % exc)
     if not commits:
         commits = search_count("commits", "author:%s committer-date:>=%s" % (USER, since))
     return {
         "stars": sum(r.get("stargazers_count", 0) for r in own if not r.get("private")),
         "commits": commits,
-        "contrib": c.get("year_contrib"),
-        "all_commits": c.get("all_commits"),
+        "contrib": contrib,
+        "all_commits": all_commits,
         "all_contrib": c.get("all_contrib"),
         "prs": search_count("issues", "author:%s type:pr" % USER),
         "issues": search_count("issues", "author:%s type:issue" % USER),
