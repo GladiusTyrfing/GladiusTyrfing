@@ -289,6 +289,25 @@ def main():
         with open(os.path.join(OUT, "langs-%s.svg" % name), "w", encoding="utf-8", newline="\n") as f:
             f.write(langs_svg(s, t, colors))
     print(json.dumps({k: v for k, v in s.items() if k != "langs"}), sorted(s["langs"].items(), key=lambda kv: -kv[1])[:6])
+    stamp_readme()
+
+
+def stamp_readme():
+    import hashlib
+    import re
+    readme = os.path.join(os.path.dirname(os.path.abspath(OUT)), "README.md")
+    if not os.path.isfile(readme):
+        return
+    text = open(readme, encoding="utf-8").read()
+
+    def repl(m):
+        path = os.path.join(OUT, os.path.basename(m.group(1)))
+        digest = hashlib.sha1(open(path, "rb").read()).hexdigest()[:10]
+        return "%s?v=%s" % (m.group(1), digest)
+    new = re.sub(r"(assets/(?:stats|langs)-(?:dark|light)\.svg)(\?v=[0-9a-f]+)?", repl, text)
+    if new != text:
+        with open(readme, "w", encoding="utf-8", newline="\n") as f:
+            f.write(new)
 
 
 if __name__ == "__main__":
