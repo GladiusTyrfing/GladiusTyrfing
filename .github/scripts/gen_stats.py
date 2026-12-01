@@ -65,7 +65,7 @@ def contributions():
             out["all_contrib"] = sum(v["contributionCalendar"]["totalContributions"] for v in d.values())
         return out
     except Exception as exc:
-        print("contributions failed:", exc)
+        note("warning", "Could not read contributions: %s" % exc)
         return {}
 
 
@@ -81,7 +81,7 @@ def list_repos():
             batch = request(url)
         except Exception as exc:
             if PRIVATE and page == 1:
-                print("private repo list failed, using public:", exc)
+                note("warning", "Private repository list failed (%s), using public data" % exc)
                 globals()["PRIVATE"] = False
                 continue
             raise
@@ -92,8 +92,12 @@ def list_repos():
     return repos
 
 
+REPOS = []
+
+
 def collect():
-    own = [r for r in list_repos() if not r.get("fork")]
+    REPOS[:] = list_repos()
+    own = [r for r in REPOS if not r.get("fork")]
     langs = {}
     for r in own:
         try:
@@ -205,8 +209,36 @@ def lang_colors():
     return pick
 
 
+NOTES = []
+
+
+def note(level, text):
+    NOTES.append(text)
+    if os.environ.get("GITHUB_ACTIONS"):
+        print("::%s::%s" % (level, text))
+    else:
+        print(level.upper() + ":", text)
+
+
+def report(s, repos):
+    private = sum(1 for r in repos if r.get("private"))
+    if not os.environ.get("STATS_TOKEN"):
+        note("warning", "STATS_TOKEN secret not found: the cards only show public data")
+    elif not s["private"]:
+        note("warning", "STATS_TOKEN was found but could not list your private repositories (check the token's repository access)")
+    else:
+        note("notice", "STATS_TOKEN works: %d repositories read, %d private" % (len(repos), private))
+    note("notice", "Commits (last year): %s, contributions (last year): %s, all-time commits: %s"
+         % (s["commits"], s["contrib"], s["all_commits"]))
+    path = os.environ.get("GITHUB_STEP_SUMMARY")
+    if path:
+        with open(path, "a", encoding="utf-8") as f:
+            f.write("### Stats cards\n\n" + "".join("- %s\n" % n for n in NOTES))
+
+
 def main():
     s = collect()
+    report(s, REPOS)
     colors = lang_colors()
     os.makedirs(OUT, exist_ok=True)
     for name, t in THEMES.items():
