@@ -67,3 +67,13 @@
     <img src="assets/langs-light.svg?v=fe4723db5b" alt="Most used languages" width="39%">
   </picture>
 </p>
+
+<p align="center">
+  <a href="https://discord.com/users/755519338940858549">
+    <img src="https://lanyard.kyrie25.dev/api/755519338940858549?imgStyle=square&imgBorderRadius=1000px&animated=true&animatedDecoration=true&animatedNameplate=true&theme=dark&borderRadius=10px&idleMessage=Probably%20in%20Blender..." alt="Discord presence" width="53%">
+  </a>
+</p>
+
+<p align="center">
+  <img src="https://komarev.com/ghpvc/?username=GladiusTyrfing&label=Profile%20views&color=e8384f&style=for-the-badge" alt="Profile views">
+</p>
